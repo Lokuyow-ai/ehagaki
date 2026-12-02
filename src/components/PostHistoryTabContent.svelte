@@ -185,6 +185,8 @@
         localHistoryDeleteConfirmOpen = false;
         headingMenuOpen = false;
         jumpDatePickerOpen = false;
+        jumpDateRequestId += 1;
+        isJumpingToDate = false;
         copyNeventUi.resetState();
         hideBroadcastFloatingMessage();
         jsonlExport.hideMessage();
@@ -480,6 +482,8 @@
         createTodayDateValue(),
     );
     let jumpDatePickerOpen = $state(false);
+    let isJumpingToDate = $state(false);
+    let jumpDateRequestId = 0;
     let appliedLatestPostedReplyEventId: string | null = null;
     let headingMenuOpen = $state(false);
     let importDialogOpen = $state(false);
@@ -744,6 +748,13 @@
             ? history.currentViewRefetchStatusMessageValues
             : null,
     );
+let showRefetchButtonLoader = $derived(
+    history.showStatusLoader && !isJumpingToDate,
+);
+    let canRefetchAroundCurrentView = $derived(
+    history.canRefetchAroundCurrentView && !isJumpingToDate,
+);
+
     let headingStatusError = $derived(
         history.syncStatus === "failed" ||
             history.currentViewRefetchStatusMessageKey ===
@@ -917,6 +928,8 @@
         jumpDateValue = createTodayDateValue();
         jumpDatePlaceholder = createTodayDateValue();
         jumpDatePickerOpen = false;
+        jumpDateRequestId += 1;
+        isJumpingToDate = false;
         headingMenuOpen = false;
         deleteRequestState = {};
         broadcastRequestState = {};
@@ -1590,16 +1603,28 @@
     }
 
     async function handleJumpToDateSubmit(): Promise<void> {
+if (isJumpingToDate) {
+    return;
+}
         const owned = captureOperation();
         if (!owned()) return;
         const createdAt = parseDateValueToCreatedAt(jumpDateValue);
         if (createdAt === null) {
             return;
         }
+        const requestId = ++jumpDateRequestId;
 
         historyViewport.clearAllSessionScrollAnchorsForCurrentPubkey();
         isExplicitNavigation = true;
-        const changed = await history.jumpToCreatedAt(createdAt);
+isJumpingToDate = true;
+let changed = false;
+try {
+            changed = await history.jumpToCreatedAt(createdAt);
+} finally {
+    if (jumpDateRequestId === requestId) {
+        isJumpingToDate = false;
+    }
+};
         if (!owned()) return;
         if (!changed) {
             isExplicitNavigation = false;
@@ -2306,16 +2331,16 @@
                 />
             {/if}
             <Button
-                className={`post-history-heading-action-button post-history-heading-refetch-button ${history.showStatusLoader ? "loading" : ""}`}
+                className={`post-history-heading-action-button post-history-heading-refetch-button ${showRefetchButtonLoader ? "loading" : ""}`}
                 variant="default"
                 shape="square"
                 contentLayout="icon"
                 ariaLabel={$_("postHistory.repair")}
-                aria-busy={history.showStatusLoader}
-                disabled={!history.canRefetchAroundCurrentView}
+                aria-busy={showRefetchButtonLoader}
+                disabled={!canRefetchAroundCurrentView}
                 onClick={handleRefetchAroundCurrentView}
             >
-                {#if history.showStatusLoader}
+                {#if showRefetchButtonLoader}
                     <LoadingPlaceholder
                         variant="spinner"
                         showLoader={true}
@@ -2497,6 +2522,7 @@
             bind:value={jumpDateValue}
             bind:placeholder={jumpDatePlaceholder}
             bind:open={jumpDatePickerOpen}
+submitting={isJumpingToDate}
             onSubmit={() => void handleJumpToDateSubmit()}
             onClose={hideJumpDate}
         />
